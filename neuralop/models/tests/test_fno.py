@@ -5,7 +5,7 @@ import torch
 import torch.nn.functional as F
 from tensorly import tenalg
 
-from neuralop.models import FNO
+from neuralop.models import FNO, TFNO, t_emb_FNO, t_emb_TFNO
 
 tenalg.set_backend("einsum")
 
@@ -248,3 +248,148 @@ def test_fno_channel_mlp_params(channel_mlp_dropout, channel_mlp_expansion, non_
 
     # Check output size
     assert list(out.shape) == [batch_size, 1, *size]
+
+
+# ----------------------------------------------------------------------
+# Time-conditioned FNO / TFNO
+# ----------------------------------------------------------------------
+
+
+def _embed(dim=8):
+    return {"type_t": "sinusoidal", "type_k": "power", "dim": dim,
+            "alpha": -2.0, "r": 10000.0}
+
+
+def _mode_mod(mod_type="real"):
+    return {"enabled": True, "type": mod_type, "hidden_channels": 16,
+            "full_res": False}
+
+
+def _norm_mod():
+    return {"enabled": True, "hidden_channels": 16,
+            "modulate1": True, "modulate1_gate": True,
+            "modulate2": True, "modulate2_gate": True}
+
+
+def test_fno_default_unchanged_no_modulated_modules():
+    """Default FNO never imports or instantiates a modulated module."""
+    model = FNO(
+        in_channels=2, out_channels=2, n_modes=(6, 6),
+        hidden_channels=8, n_layers=2,
+    )
+    for name, _ in model.named_modules():
+        assert "modulated" not in name.lower(), (
+            f"unexpected modulated submodule in default FNO: {name}"
+        )
+    assert model.time_conditioned is False
+
+
+def test_fno_default_forward_bit_equal_across_seeds():
+    """Two FNOs built with the same seed produce identical outputs."""
+    def build_and_run():
+        torch.manual_seed(0)
+        model = FNO(
+            in_channels=2, out_channels=2, n_modes=(6, 6),
+            hidden_channels=8, n_layers=2,
+        )
+        x = torch.randn(2, 2, 12, 12)
+        with torch.no_grad():
+            return model(x)
+
+    torch.testing.assert_close(build_and_run(), build_and_run())
+
+
+@pytest.mark.parametrize("n_dim", [1, 2, 3])
+@pytest.mark.parametrize("factorization", [None, "Tucker"])
+@pytest.mark.parametrize("mod_type", ["real", "complex", "polar"])
+def test_fno_time_conditioned_forward_backward(n_dim, factorization, mod_type):
+    torch.manual_seed(0)
+    n_modes = (6,) * n_dim
+    spatial = (10,) * n_dim
+    rank = 0.4 if factorization == "Tucker" else 1.0
+
+    model = FNO(
+        in_channels=2, out_channels=1, n_modes=n_modes,
+        hidden_channels=8, n_layers=2,
+        factorization=factorization, rank=rank,
+        time_conditioned=True,
+        embed=_embed(),
+        mode_modulation=_mode_mod(mod_type),
+        norm_modulation=_norm_mod(),
+    )
+    assert model.time_conditioned is True
+
+    x = torch.randn(2, 2, *spatial, requires_grad=True)
+    t = torch.tensor([[0.5], [1.5]])
+    out = model(x, t=t)
+    assert list(out.shape) == [2, 1, *spatial]
+    assert torch.isfinite(out).all()
+
+    out.sum().backward()
+    assert x.grad is not None
+    for name, param in model.named_parameters():
+        assert param.grad is not None, f"no grad for {name}"
+
+
+@pytest.mark.parametrize("t_factory", [
+    lambda B: 0.5,
+    lambda B: torch.tensor(0.5),
+    lambda B: torch.full((B,), 0.5),
+    lambda B: torch.full((B, 1), 0.5),
+])
+def test_fno_t_broadcast(t_factory):
+    torch.manual_seed(0)
+    model = FNO(
+        in_channels=2, out_channels=1, n_modes=(6, 6),
+        hidden_channels=8, n_layers=1,
+        time_conditioned=True,
+        embed=_embed(),
+        mode_modulation=_mode_mod("real"),
+    )
+    B = 2
+    x = torch.randn(B, 2, 12, 12)
+    out = model(x, t=t_factory(B))
+    assert list(out.shape) == [B, 1, 12, 12]
+
+
+def test_fno_time_conditioned_t_defaults_to_one():
+    """time_conditioned=True with t omitted defaults to t=1 and runs."""
+    torch.manual_seed(0)
+    model = FNO(
+        in_channels=2, out_channels=1, n_modes=(6, 6),
+        hidden_channels=8, n_layers=1,
+        time_conditioned=True,
+        embed=_embed(),
+        mode_modulation=_mode_mod("real"),
+    )
+    x = torch.randn(2, 2, 12, 12)
+    out = model(x)
+    assert list(out.shape) == [2, 1, 12, 12]
+
+
+def test_t_emb_fno_alias_sets_time_conditioned():
+    model = t_emb_FNO(
+        in_channels=2, out_channels=1, n_modes=(6, 6),
+        hidden_channels=8, n_layers=1,
+        embed=_embed(),
+        mode_modulation=_mode_mod("real"),
+    )
+    assert isinstance(model, FNO)
+    assert model.time_conditioned is True
+    out = model(torch.randn(2, 2, 12, 12), t=0.5)
+    assert list(out.shape) == [2, 1, 12, 12]
+
+
+def test_t_emb_tfno_alias_sets_tucker_and_time_conditioned():
+    model = t_emb_TFNO(
+        in_channels=2, out_channels=1, n_modes=(6, 6),
+        hidden_channels=8, n_layers=1,
+        embed=_embed(),
+        mode_modulation=_mode_mod("real"),
+    )
+    assert isinstance(model, t_emb_FNO)
+    assert isinstance(model, FNO)
+    assert model.time_conditioned is True
+    assert model.factorization == "Tucker"
+    out = model(torch.randn(2, 2, 12, 12), t=0.5)
+    assert list(out.shape) == [2, 1, 12, 12]

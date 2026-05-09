@@ -1,5 +1,5 @@
 from functools import partialmethod
-from typing import Tuple, List, Union, Literal
+from typing import Tuple, List, Optional, Union, Literal
 
 Number = Union[float, int]
 
@@ -20,6 +20,11 @@ from ..layers.fno_block import FNOBlocks
 from ..layers.channel_mlp import ChannelMLP
 from ..layers.complex import ComplexValued
 from .base_model import BaseModel
+
+
+# Sentinel: when conv_module is left at its default, the FNO picks
+# SpectralConv or SpectralConv_modulated based on time_conditioned.
+_DEFAULT_CONV_MODULE = object()
 
 
 class FNO(BaseModel, name="FNO"):
@@ -197,13 +202,18 @@ class FNO(BaseModel, name="FNO"):
         decomposition_kwargs: dict = None,
         separable: bool = False,
         preactivation: bool = False,
-        conv_module: nn.Module = SpectralConv,
+        conv_module: nn.Module = _DEFAULT_CONV_MODULE,
         enforce_hermitian_symmetry: bool = True,
+        time_conditioned: bool = False,
+        embed: Optional[dict] = None,
+        mode_modulation: Optional[dict] = None,
+        norm_modulation: Optional[dict] = None,
     ):
         if decomposition_kwargs is None:
             decomposition_kwargs = {}
         super().__init__()
         self.n_dim = len(n_modes)
+        self.time_conditioned = time_conditioned
 
         # n_modes is a special property - see the class' property for underlying mechanism
         # When updated, change should be reflected in fno blocks
@@ -277,8 +287,31 @@ class FNO(BaseModel, name="FNO"):
                 resolution_scaling_factor = [resolution_scaling_factor] * self.n_layers
         self.resolution_scaling_factor = resolution_scaling_factor
 
+        ## Resolve conv_module default (sentinel) and pick the block class.
+        ## When time_conditioned=True the modulated layers are imported
+        ## lazily so the default code path never touches them.
+        if time_conditioned:
+            from ..layers.fno_block_modulated import FNOBlocks_modulated
+            from ..layers.spectral_convolution_modulated import (
+                SpectralConv_modulated,
+            )
+
+            if conv_module is _DEFAULT_CONV_MODULE:
+                conv_module = SpectralConv_modulated
+            BlockCls = FNOBlocks_modulated
+            modulation_kwargs = dict(
+                embed=embed,
+                mode_modulation=mode_modulation,
+                norm_modulation=norm_modulation,
+            )
+        else:
+            if conv_module is _DEFAULT_CONV_MODULE:
+                conv_module = SpectralConv
+            BlockCls = FNOBlocks
+            modulation_kwargs = {}
+
         ## FNO blocks
-        self.fno_blocks = FNOBlocks(
+        self.fno_blocks = BlockCls(
             in_channels=hidden_channels,
             out_channels=hidden_channels,
             n_modes=self.n_modes,
@@ -304,6 +337,7 @@ class FNO(BaseModel, name="FNO"):
             conv_module=conv_module,
             n_layers=n_layers,
             enforce_hermitian_symmetry=enforce_hermitian_symmetry,
+            **modulation_kwargs,
         )
 
         ## Lifting layer
@@ -334,7 +368,7 @@ class FNO(BaseModel, name="FNO"):
         if self.complex_data:
             self.projection = ComplexValued(self.projection)
 
-    def forward(self, x, output_shape=None, **kwargs):
+    def forward(self, x, output_shape=None, t=None, **kwargs):
         """FNO's forward pass
 
         1. Applies optional positional encoding
@@ -362,6 +396,12 @@ class FNO(BaseModel, name="FNO"):
             * If tuple, specifies the output-shape of the **last** FNO Block
 
             * If tuple list, specifies the exact output-shape of each FNO Block
+
+        t : float, int, or torch.Tensor, optional
+            Scalar time used by time-conditioned variants
+            (``time_conditioned=True``). Accepted as a Python scalar, a 0-d
+            tensor, or a tensor of shape ``(B, 1)``. Ignored when
+            ``time_conditioned=False``.
         """
         if kwargs:
             warnings.warn(
@@ -376,6 +416,16 @@ class FNO(BaseModel, name="FNO"):
         elif isinstance(output_shape, tuple):
             output_shape = [None] * (self.n_layers - 1) + [output_shape]
 
+        if self.time_conditioned:
+            if t is None:
+                t = 1
+            if not isinstance(t, torch.Tensor):
+                t = torch.tensor(t, dtype=x.dtype, device=x.device)
+            if t.ndim == 0:
+                t = t.expand(x.shape[0], 1)
+            elif t.ndim == 1:
+                t = t.unsqueeze(-1)
+
         # append spatial pos embedding if set
         if self.positional_embedding is not None:
             x = self.positional_embedding(x)
@@ -386,7 +436,12 @@ class FNO(BaseModel, name="FNO"):
             x = self.domain_padding.pad(x)
 
         for layer_idx in range(self.n_layers):
-            x = self.fno_blocks(x, layer_idx, output_shape=output_shape[layer_idx])
+            if self.time_conditioned:
+                x = self.fno_blocks(
+                    x, layer_idx, output_shape=output_shape[layer_idx], t=t
+                )
+            else:
+                x = self.fno_blocks(x, layer_idx, output_shape=output_shape[layer_idx])
 
         if self.domain_padding is not None:
             x = self.domain_padding.unpad(x)
@@ -465,6 +520,50 @@ class TFNO(FNO):
     >>> # Equivalent FNO model with explicit factorization:
     >>> model = FNO(n_modes=(12, 12), in_channels=1, out_channels=1, hidden_channels=64,
     ...             factorization="Tucker", rank=0.1)
+    """
+
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault("factorization", "Tucker")
+        kwargs.setdefault("rank", 0.1)
+        super().__init__(*args, **kwargs)
+
+
+class t_emb_FNO(FNO):
+    """Time-conditioned Fourier Neural Operator.
+
+    An :class:`FNO` with ``time_conditioned=True`` enabled by default.
+    Forward accepts a scalar ``t`` (Python scalar, 0-d tensor, or
+    ``(B, 1)`` tensor) which is threaded into each FNO block. Conditioning
+    is implemented via two optional pathways, configured by the
+    ``mode_modulation`` and ``norm_modulation`` dicts; see
+    :class:`~neuralop.layers.fno_block_modulated.FNOBlocks_modulated` and
+    :class:`~neuralop.layers.spectral_convolution_modulated.SpectralConv_modulated`
+    for the dict schemas.
+
+    All other parameters are inherited from FNO with identical defaults.
+
+    Examples
+    --------
+    >>> from neuralop.models import t_emb_FNO
+    >>> model = t_emb_FNO(n_modes=(12, 12), in_channels=1, out_channels=1,
+    ...                   hidden_channels=64,
+    ...                   embed={'type_t': 'sinusoidal', 'type_k': 'power',
+    ...                          'dim': 32},
+    ...                   mode_modulation={'enabled': True, 'type': 'real',
+    ...                                    'hidden_channels': 64})
+    >>> y = model(torch.randn(2, 1, 16, 16), t=0.5)
+    """
+
+    def __init__(self, *args, **kwargs):
+        kwargs["time_conditioned"] = True
+        super().__init__(*args, **kwargs)
+
+
+class t_emb_TFNO(t_emb_FNO):
+    """Time-conditioned Tucker-factorized FNO.
+
+    Combines :class:`t_emb_FNO` with :class:`TFNO`'s defaults
+    (``factorization='Tucker'``, ``rank=0.1``).
     """
 
     def __init__(self, *args, **kwargs):
