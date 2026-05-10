@@ -459,6 +459,17 @@ class FNO(BaseModel, name="FNO"):
         self.fno_blocks.n_modes = n_modes
         self._n_modes = n_modes
 
+    def clear_all_caches(self):
+        """Clear frequency-grid caches in all submodules.
+
+        Spectral conv layers cache their frequency-mode grids for efficiency.
+        Call this method after changing the input resolution or moving the
+        model to a different device to ensure the cached grids are rebuilt.
+        """
+        for module in self.modules():
+            if hasattr(module, "clear_cache"):
+                module.clear_cache()
+
 
 def partialclass(new_name, cls, *args, **kwargs):
     """Create a new class with different default values
