@@ -8,6 +8,7 @@ small MLP whose input is a learned embedding of ``(t, k)`` produces a
 per-mode multiplier that is applied to the spectral coefficients before
 the convolution contraction.
 """
+
 from typing import List, Optional, Tuple, Union
 
 import torch
@@ -134,26 +135,18 @@ class SpectralConv_modulated(SpectralConv):
         self.embed_dim = embed_dim
 
         if type_t == "power":
-            self.register_buffer(
-                "t_powers", torch.linspace(alpha, 0.0, embed_dim)
-            )
+            self.register_buffer("t_powers", torch.linspace(alpha, 0.0, embed_dim))
         elif type_t == "sinusoidal":
             indices = torch.arange(0, embed_dim // 2, dtype=torch.float32)
-            self.register_buffer(
-                "t_inv_freqs", r ** (-2.0 * indices / embed_dim)
-            )
+            self.register_buffer("t_inv_freqs", r ** (-2.0 * indices / embed_dim))
         else:
             raise ValueError(f"Unknown embed['type_t']: {type_t!r}")
 
         if type_k == "power":
-            self.register_buffer(
-                "k_powers", torch.linspace(alpha, 0.0, embed_dim)
-            )
+            self.register_buffer("k_powers", torch.linspace(alpha, 0.0, embed_dim))
         elif type_k == "sinusoidal":
             indices = torch.arange(0, embed_dim // 2, dtype=torch.float32)
-            self.register_buffer(
-                "k_inv_freqs", r ** (-2.0 * indices / embed_dim)
-            )
+            self.register_buffer("k_inv_freqs", r ** (-2.0 * indices / embed_dim))
         else:
             raise ValueError(f"Unknown embed['type_k']: {type_k!r}")
 
@@ -170,9 +163,7 @@ class SpectralConv_modulated(SpectralConv):
             )
 
         self.modulation_type = mode_modulation.get("type")
-        self.modulation_hidden_channels = mode_modulation.get(
-            "hidden_channels", 64
-        )
+        self.modulation_hidden_channels = mode_modulation.get("hidden_channels", 64)
         self.modulation_full_res = mode_modulation.get("full_res", False)
 
         # Input to modulator: D features for t plus n_dims * D for k.
@@ -221,9 +212,7 @@ class SpectralConv_modulated(SpectralConv):
             batch_size, -1, *shape
         )
 
-    def embed_k(
-        self, shape: Tuple[int, ...], device=None
-    ) -> torch.Tensor:
+    def embed_k(self, shape: Tuple[int, ...], device=None) -> torch.Tensor:
         """Embed the per-axis frequency-mode index grid for the kept modes.
 
         Parameters
@@ -247,9 +236,7 @@ class SpectralConv_modulated(SpectralConv):
             for i, Si in enumerate(shape):
                 if i < n_dims - 1:
                     modes_i = Si // 2
-                    k_ranges.append(
-                        torch.arange(-modes_i, Si - modes_i, device=device)
-                    )
+                    k_ranges.append(torch.arange(-modes_i, Si - modes_i, device=device))
                 else:
                     k_ranges.append(torch.arange(0, Si, device=device))
             k_grid = torch.stack(
@@ -387,9 +374,7 @@ class SpectralConv_modulated(SpectralConv):
                 slice(start // 2, -start // 2) if start else slice(start, None)
                 for start in starts[:-1]
             ]
-            slices_w += [
-                slice(None, -starts[-1]) if starts[-1] else slice(None)
-            ]
+            slices_w += [slice(None, -starts[-1]) if starts[-1] else slice(None)]
 
         slices_w = tuple(slices_w)
         weight = self.weight[slices_w]
@@ -418,9 +403,7 @@ class SpectralConv_modulated(SpectralConv):
         k_embed = self.embed_k(shape=kept_shape, device=x.device)
         mod_factor = self._modulation_factor(t_embed, k_embed)
         x_kept = x[slices_x] * mod_factor
-        out_fft[slices_x] = self._contract(
-            x_kept, weight, separable=self.separable
-        )
+        out_fft[slices_x] = self._contract(x_kept, weight, separable=self.separable)
         # ----- End modulation insertion. -----
 
         if self.resolution_scaling_factor is not None and output_shape is None:
@@ -436,9 +419,7 @@ class SpectralConv_modulated(SpectralConv):
             out_fft = torch.fft.ifftshift(out_fft, dim=fft_dims[:-1])
 
         if self.complex_data:
-            x = torch.fft.ifftn(
-                out_fft, s=mode_sizes, dim=fft_dims, norm=self.fft_norm
-            )
+            x = torch.fft.ifftn(out_fft, s=mode_sizes, dim=fft_dims, norm=self.fft_norm)
         else:
             if self.enforce_hermitian_symmetry:
                 out_fft = torch.fft.ifftn(

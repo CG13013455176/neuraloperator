@@ -21,7 +21,6 @@ from ..layers.channel_mlp import ChannelMLP
 from ..layers.complex import ComplexValued
 from .base_model import BaseModel
 
-
 # Sentinel: when conv_module is left at its default, the FNO picks
 # SpectralConv or SpectralConv_modulated based on time_conditioned.
 _DEFAULT_CONV_MODULE = object()
@@ -188,7 +187,9 @@ class FNO(BaseModel, name="FNO"):
         use_channel_mlp: bool = True,
         channel_mlp_dropout: float = 0,
         channel_mlp_expansion: float = 0.5,
-        channel_mlp_skip: Literal["linear", "identity", "soft-gating", None] = "soft-gating",
+        channel_mlp_skip: Literal[
+            "linear", "identity", "soft-gating", None
+        ] = "soft-gating",
         fno_skip: Literal["linear", "identity", "soft-gating", None] = "linear",
         resolution_scaling_factor: Union[Number, List[Number]] = None,
         domain_padding: Union[Number, List[Number]] = None,

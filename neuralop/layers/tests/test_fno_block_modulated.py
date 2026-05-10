@@ -8,25 +8,34 @@ from ..spectral_convolution_modulated import SpectralConv_modulated
 
 
 def _embed(dim=8):
-    return {"type_t": "sinusoidal", "type_k": "power", "dim": dim,
-            "alpha": -2.0, "r": 10000.0}
+    return {
+        "type_t": "sinusoidal",
+        "type_k": "power",
+        "dim": dim,
+        "alpha": -2.0,
+        "r": 10000.0,
+    }
 
 
 def _mode_mod(mod_type="real"):
-    return {"enabled": True, "type": mod_type, "hidden_channels": 16,
-            "full_res": False}
+    return {"enabled": True, "type": mod_type, "hidden_channels": 16, "full_res": False}
 
 
-def _norm_mod(modulate1=True, modulate1_gate=True,
-              modulate2=True, modulate2_gate=True):
-    return {"enabled": True, "hidden_channels": 16,
-            "modulate1": modulate1, "modulate1_gate": modulate1_gate,
-            "modulate2": modulate2, "modulate2_gate": modulate2_gate}
+def _norm_mod(modulate1=True, modulate1_gate=True, modulate2=True, modulate2_gate=True):
+    return {
+        "enabled": True,
+        "hidden_channels": 16,
+        "modulate1": modulate1,
+        "modulate1_gate": modulate1_gate,
+        "modulate2": modulate2,
+        "modulate2_gate": modulate2_gate,
+    }
 
 
 # ----------------------------------------------------------------------
 # Inert path: no modulation should match plain FNOBlocks exactly
 # ----------------------------------------------------------------------
+
 
 @pytest.mark.parametrize("dim", [1, 2, 3])
 @pytest.mark.parametrize("norm", [None, "group_norm", "instance_norm"])
@@ -39,15 +48,23 @@ def test_inert_matches_parent(dim, norm):
     n_layers = 2
 
     parent = FNOBlocks(
-        in_channels, out_channels, n_modes,
-        n_layers=n_layers, norm=norm,
+        in_channels,
+        out_channels,
+        n_modes,
+        n_layers=n_layers,
+        norm=norm,
         conv_module=SpectralConv,
     )
     mod = FNOBlocks_modulated(
-        in_channels, out_channels, n_modes,
-        n_layers=n_layers, norm=norm,
+        in_channels,
+        out_channels,
+        n_modes,
+        n_layers=n_layers,
+        norm=norm,
         conv_module=SpectralConv_modulated,
-        embed=None, mode_modulation=None, norm_modulation=None,
+        embed=None,
+        mode_modulation=None,
+        norm_modulation=None,
     )
     mod.load_state_dict(parent.state_dict())
 
@@ -64,11 +81,20 @@ def test_inert_matches_parent(dim, norm):
 
 def test_inert_state_dict_matches_parent():
     """Inert mod block has same state_dict keys as parent (shared weights)."""
-    parent = FNOBlocks(2, 2, (6, 6), n_layers=2, norm="group_norm",
-                       conv_module=SpectralConv)
-    mod = FNOBlocks_modulated(2, 2, (6, 6), n_layers=2, norm="group_norm",
-                              conv_module=SpectralConv_modulated,
-                              embed=None, mode_modulation=None, norm_modulation=None)
+    parent = FNOBlocks(
+        2, 2, (6, 6), n_layers=2, norm="group_norm", conv_module=SpectralConv
+    )
+    mod = FNOBlocks_modulated(
+        2,
+        2,
+        (6, 6),
+        n_layers=2,
+        norm="group_norm",
+        conv_module=SpectralConv_modulated,
+        embed=None,
+        mode_modulation=None,
+        norm_modulation=None,
+    )
     assert set(parent.state_dict().keys()) == set(mod.state_dict().keys())
 
 
@@ -76,12 +102,18 @@ def test_inert_state_dict_matches_parent():
 # Mode-only modulation (norm_modulation=None)
 # ----------------------------------------------------------------------
 
+
 @pytest.mark.parametrize("mod_type", ["real", "complex", "polar"])
 def test_mode_modulation_only_forward(mod_type):
     torch.manual_seed(0)
     block = FNOBlocks_modulated(
-        2, 2, (6, 6), n_layers=2, norm="group_norm",
-        embed=_embed(), mode_modulation=_mode_mod(mod_type),
+        2,
+        2,
+        (6, 6),
+        n_layers=2,
+        norm="group_norm",
+        embed=_embed(),
+        mode_modulation=_mode_mod(mod_type),
         norm_modulation=None,
     )
     x = torch.randn(2, 2, 10, 10)
@@ -93,8 +125,12 @@ def test_mode_modulation_only_forward(mod_type):
 
 def test_mode_modulation_only_requires_t():
     block = FNOBlocks_modulated(
-        2, 2, (6, 6), n_layers=2,
-        embed=_embed(), mode_modulation=_mode_mod("real"),
+        2,
+        2,
+        (6, 6),
+        n_layers=2,
+        embed=_embed(),
+        mode_modulation=_mode_mod("real"),
         norm_modulation=None,
     )
     with pytest.raises(ValueError, match="t"):
@@ -104,6 +140,7 @@ def test_mode_modulation_only_requires_t():
 # ----------------------------------------------------------------------
 # Norm-only modulation (mode_modulation=None) - all four flag combos
 # ----------------------------------------------------------------------
+
 
 @pytest.mark.parametrize("modulate1", [True, False])
 @pytest.mark.parametrize("modulate1_gate", [True, False])
@@ -115,11 +152,19 @@ def test_norm_modulation_flags(modulate1, modulate1_gate, modulate2, modulate2_g
 
     torch.manual_seed(0)
     block = FNOBlocks_modulated(
-        2, 2, (6, 6), n_layers=1, norm="group_norm",
+        2,
+        2,
+        (6, 6),
+        n_layers=1,
+        norm="group_norm",
         embed=_embed(),
         mode_modulation=None,
-        norm_modulation=_norm_mod(modulate1=modulate1, modulate1_gate=modulate1_gate,
-                                  modulate2=modulate2, modulate2_gate=modulate2_gate),
+        norm_modulation=_norm_mod(
+            modulate1=modulate1,
+            modulate1_gate=modulate1_gate,
+            modulate2=modulate2,
+            modulate2_gate=modulate2_gate,
+        ),
     )
     x = torch.randn(2, 2, 10, 10)
     t = torch.tensor([[0.5], [1.5]])
@@ -131,10 +176,15 @@ def test_norm_modulation_flags(modulate1, modulate1_gate, modulate2, modulate2_g
 def test_norm_modulation_all_flags_off_falls_back():
     """All four flags off should leave norm_modulator=None and behave inert."""
     block = FNOBlocks_modulated(
-        2, 2, (6, 6), n_layers=1, norm="group_norm",
+        2,
+        2,
+        (6, 6),
+        n_layers=1,
+        norm="group_norm",
         embed=_embed(),
-        norm_modulation=_norm_mod(modulate1=False, modulate1_gate=False,
-                                  modulate2=False, modulate2_gate=False),
+        norm_modulation=_norm_mod(
+            modulate1=False, modulate1_gate=False, modulate2=False, modulate2_gate=False
+        ),
     )
     assert block.norm_modulator is None
 
@@ -144,10 +194,15 @@ def test_norm_modulation_disabled_flags_have_no_effect():
     torch.manual_seed(0)
     # Reference: only modulate1 enabled
     block_a = FNOBlocks_modulated(
-        2, 2, (6, 6), n_layers=1, norm="group_norm",
+        2,
+        2,
+        (6, 6),
+        n_layers=1,
+        norm="group_norm",
         embed=_embed(),
-        norm_modulation=_norm_mod(modulate1=True, modulate1_gate=False,
-                                  modulate2=False, modulate2_gate=False),
+        norm_modulation=_norm_mod(
+            modulate1=True, modulate1_gate=False, modulate2=False, modulate2_gate=False
+        ),
     )
     # Same config explicitly: only modulate1 should ever fire
     state = block_a.state_dict()
@@ -167,11 +222,16 @@ def test_norm_modulation_disabled_flags_have_no_effect():
 # Both pathways enabled
 # ----------------------------------------------------------------------
 
+
 @pytest.mark.parametrize("mod_type", ["real", "complex", "polar"])
 def test_both_modulations_forward(mod_type):
     torch.manual_seed(0)
     block = FNOBlocks_modulated(
-        2, 2, (6, 6), n_layers=2, norm="group_norm",
+        2,
+        2,
+        (6, 6),
+        n_layers=2,
+        norm="group_norm",
         embed=_embed(),
         mode_modulation=_mode_mod(mod_type),
         norm_modulation=_norm_mod(),
@@ -187,7 +247,11 @@ def test_both_modulations_forward(mod_type):
 def test_both_modulations_backward(mod_type):
     torch.manual_seed(0)
     block = FNOBlocks_modulated(
-        2, 2, (6, 6), n_layers=1, norm="group_norm",
+        2,
+        2,
+        (6, 6),
+        n_layers=1,
+        norm="group_norm",
         embed=_embed(),
         mode_modulation=_mode_mod(mod_type),
         norm_modulation=_norm_mod(),
@@ -202,14 +266,21 @@ def test_both_modulations_backward(mod_type):
         assert param.grad is not None, f"no grad for {name}"
 
 
-@pytest.mark.parametrize("t_factory", [
-    lambda B: torch.tensor(0.5),
-    lambda B: torch.full((B, 1), 0.5),
-])
+@pytest.mark.parametrize(
+    "t_factory",
+    [
+        lambda B: torch.tensor(0.5),
+        lambda B: torch.full((B, 1), 0.5),
+    ],
+)
 def test_t_broadcast_shapes(t_factory):
     torch.manual_seed(0)
     block = FNOBlocks_modulated(
-        2, 2, (6, 6), n_layers=1, norm="group_norm",
+        2,
+        2,
+        (6, 6),
+        n_layers=1,
+        norm="group_norm",
         embed=_embed(),
         mode_modulation=_mode_mod("real"),
         norm_modulation=_norm_mod(),
@@ -227,10 +298,15 @@ def test_t_broadcast_shapes(t_factory):
 # Error paths
 # ----------------------------------------------------------------------
 
+
 def test_norm_modulation_without_embed_raises():
     with pytest.raises(ValueError, match="embed"):
         FNOBlocks_modulated(
-            2, 2, (6, 6), n_layers=1, norm="group_norm",
+            2,
+            2,
+            (6, 6),
+            n_layers=1,
+            norm="group_norm",
             embed=None,
             norm_modulation=_norm_mod(),
         )
@@ -239,7 +315,11 @@ def test_norm_modulation_without_embed_raises():
 def test_preactivation_with_norm_modulation_raises():
     with pytest.raises(ValueError, match="preactivation"):
         FNOBlocks_modulated(
-            2, 2, (6, 6), n_layers=1, norm="group_norm",
+            2,
+            2,
+            (6, 6),
+            n_layers=1,
+            norm="group_norm",
             preactivation=True,
             embed=_embed(),
             norm_modulation=_norm_mod(),
@@ -250,10 +330,15 @@ def test_preactivation_with_norm_modulation_raises():
 # n_modes setter still works after subclassing
 # ----------------------------------------------------------------------
 
+
 def test_n_modes_setter_propagates_to_convs():
     block = FNOBlocks_modulated(
-        2, 2, (8, 8), n_layers=2,
-        embed=_embed(), mode_modulation=_mode_mod("real"),
+        2,
+        2,
+        (8, 8),
+        n_layers=2,
+        embed=_embed(),
+        mode_modulation=_mode_mod("real"),
     )
     block.n_modes = (4, 4)
     for conv in block.convs:

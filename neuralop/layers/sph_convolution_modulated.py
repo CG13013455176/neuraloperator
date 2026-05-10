@@ -8,6 +8,7 @@ small MLP whose input is a learned embedding of ``(t, l, m)`` produces a
 per-mode multiplier that is applied to the harmonic coefficients before
 or after the convolution contraction.
 """
+
 from typing import List, Optional, Tuple, Union
 
 import torch
@@ -130,26 +131,18 @@ class SphericalConvModulated(SphericalConv):
         self.embed_dim = embed_dim
 
         if type_t == "power":
-            self.register_buffer(
-                "t_powers", torch.linspace(alpha, 0.0, embed_dim)
-            )
+            self.register_buffer("t_powers", torch.linspace(alpha, 0.0, embed_dim))
         elif type_t == "sinusoidal":
             indices = torch.arange(0, embed_dim // 2, dtype=torch.float32)
-            self.register_buffer(
-                "t_inv_freqs", r ** (-2.0 * indices / embed_dim)
-            )
+            self.register_buffer("t_inv_freqs", r ** (-2.0 * indices / embed_dim))
         else:
             raise ValueError(f"Unknown embed['type_t']: {type_t!r}")
 
         if type_k == "power":
-            self.register_buffer(
-                "k_powers", torch.linspace(alpha, 0.0, embed_dim)
-            )
+            self.register_buffer("k_powers", torch.linspace(alpha, 0.0, embed_dim))
         elif type_k == "sinusoidal":
             indices = torch.arange(0, embed_dim // 2, dtype=torch.float32)
-            self.register_buffer(
-                "k_inv_freqs", r ** (-2.0 * indices / embed_dim)
-            )
+            self.register_buffer("k_inv_freqs", r ** (-2.0 * indices / embed_dim))
         else:
             raise ValueError(f"Unknown embed['type_k']: {type_k!r}")
 
@@ -166,9 +159,7 @@ class SphericalConvModulated(SphericalConv):
             )
 
         self.modulation_type = mode_modulation.get("type")
-        self.modulation_hidden_channels = mode_modulation.get(
-            "hidden_channels", 64
-        )
+        self.modulation_hidden_channels = mode_modulation.get("hidden_channels", 64)
         self.modulation_full_res = mode_modulation.get("full_res", False)
         self.share_m = bool(mode_modulation.get("share_m", True))
         self.pre_modulate = bool(mode_modulation.get("pre_modulate", True))
@@ -217,9 +208,7 @@ class SphericalConvModulated(SphericalConv):
             batch_size, -1, *shape
         )
 
-    def embed_k(
-        self, shape: Tuple[int, ...], device=None
-    ) -> torch.Tensor:
+    def embed_k(self, shape: Tuple[int, ...], device=None) -> torch.Tensor:
         """Embed harmonic-mode indices for the kept ``(l, m)`` coefficients.
 
         Parameters

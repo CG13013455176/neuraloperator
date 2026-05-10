@@ -14,6 +14,7 @@ When both ``mode_modulation`` and ``norm_modulation`` are ``None`` (or
 disabled) the layer is functionally identical to :class:`FNOBlocks` and
 ``forward`` accepts an optional ``t`` that is ignored.
 """
+
 from typing import List, Optional, Union
 
 import torch
@@ -28,7 +29,6 @@ from .skip_connections import skip_connection
 from .spectral_convolution import SpectralConv
 from .spectral_convolution_modulated import SpectralConv_modulated
 from ..utils import validate_scaling_factor
-
 
 Number = Union[int, float]
 
@@ -117,9 +117,9 @@ class FNOBlocks_modulated(FNOBlocks):
         self._n_modes = n_modes
         self.n_dim = len(n_modes)
 
-        self.resolution_scaling_factor: Union[
-            None, List[List[float]]
-        ] = validate_scaling_factor(resolution_scaling_factor, self.n_dim, n_layers)
+        self.resolution_scaling_factor: Union[None, List[List[float]]] = (
+            validate_scaling_factor(resolution_scaling_factor, self.n_dim, n_layers)
+        )
 
         self.max_n_modes = max_n_modes
         self.fno_block_precision = fno_block_precision
@@ -204,7 +204,9 @@ class FNOBlocks_modulated(FNOBlocks):
                 [
                     ChannelMLP(
                         in_channels=self.out_channels,
-                        hidden_channels=round(self.out_channels * channel_mlp_expansion),
+                        hidden_channels=round(
+                            self.out_channels * channel_mlp_expansion
+                        ),
                         dropout=channel_mlp_dropout,
                         n_dim=self.n_dim,
                     )
@@ -257,7 +259,10 @@ class FNOBlocks_modulated(FNOBlocks):
             )
         elif norm == "ada_in":
             self.norm = nn.ModuleList(
-                [AdaIN(ada_in_features, out_channels) for _ in range(n_layers * self.n_norms)]
+                [
+                    AdaIN(ada_in_features, out_channels)
+                    for _ in range(n_layers * self.n_norms)
+                ]
             )
         else:
             raise ValueError(
@@ -269,11 +274,11 @@ class FNOBlocks_modulated(FNOBlocks):
             self.norm = nn.ModuleList([ComplexValued(x) for x in self.norm])
 
         # ---- Time conditioning state ----
-        self._mode_mod_enabled = (
-            mode_modulation is not None and mode_modulation.get("enabled", True)
+        self._mode_mod_enabled = mode_modulation is not None and mode_modulation.get(
+            "enabled", True
         )
-        self._norm_mod_enabled = (
-            norm_modulation is not None and norm_modulation.get("enabled", True)
+        self._norm_mod_enabled = norm_modulation is not None and norm_modulation.get(
+            "enabled", True
         )
 
         if preactivation and self._norm_mod_enabled:
@@ -307,14 +312,10 @@ class FNOBlocks_modulated(FNOBlocks):
         self.embed_dim = embed_dim
 
         if type_t == "power":
-            self.register_buffer(
-                "t_powers", torch.linspace(alpha, 0.0, embed_dim)
-            )
+            self.register_buffer("t_powers", torch.linspace(alpha, 0.0, embed_dim))
         elif type_t == "sinusoidal":
             indices = torch.arange(0, embed_dim // 2, dtype=torch.float32)
-            self.register_buffer(
-                "t_inv_freqs", r ** (-2.0 * indices / embed_dim)
-            )
+            self.register_buffer("t_inv_freqs", r ** (-2.0 * indices / embed_dim))
         else:
             raise ValueError(f"Unknown embed['type_t']: {type_t!r}")
 
@@ -358,10 +359,10 @@ class FNOBlocks_modulated(FNOBlocks):
         specs = [
             ("scale1", self.out_channels, modulate1),
             ("shift1", self.out_channels, modulate1),
-            ("gate1",  1,                 modulate1_gate),
+            ("gate1", 1, modulate1_gate),
             ("scale2", self.out_channels, modulate2),
             ("shift2", self.out_channels, modulate2),
-            ("gate2",  1,                 modulate2_gate),
+            ("gate2", 1, modulate2_gate),
         ]
 
         offset = 0
